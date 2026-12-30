@@ -96,8 +96,48 @@ jobs:
           source "$ALIF_WORKSPACE/.venv-zephyr/bin/activate"
           export BUILD_DIR="$ALIF_WORKSPACE/build-apss"
           sh "$ALIF_WORKSPACE/app/scripts/build_dynamic.sh"
-          test -s "$BUILD_DIR/zephyr/zephyr.elf"
-          test -s "$BUILD_DIR/zephyr/zephyr.bin"
+
+      - name: Validate and stage the DK-E8 Cortex-A32 application
+        run: |
+          set -euo pipefail
+          board=ensemble_e8_dk/ae822fa0e5597ls0/apss
+          src="$ALIF_WORKSPACE/build-apss/zephyr"
+          out="$RUNNER_TEMP/e8-apss-artifact"
+          mkdir "$out"
+          mkdir "$out/zephyr"
+          for file in zephyr.bin zephyr.elf .config zephyr.map zephyr.dts; do
+            test -s "$src/$file" || { echo "::error::Missing or empty $file"; exit 1; }
+            install -m 0644 "$src/$file" "$out/zephyr/$file"
+          done
+
+          cd "$out"
+          for setting in "CONFIG_BOARD_TARGET=\"$board\"" CONFIG_CPU_CORTEX_A32=y \
+                         CONFIG_FLASH_BASE_ADDRESS=0x80100000 CONFIG_FACE_DYNAMIC=y; do
+            grep -Fxq "$setting" zephyr/.config || {
+              echo "::error::Unexpected firmware configuration. Expected $setting"
+              exit 1
+            }
+          done
+          jq -n --arg board "$board" --arg zephyr "$(git -C "$ALIF_WORKSPACE/zephyr" rev-parse HEAD)" \
+            '{board: $board, cpu: "Cortex-A32", variant: "dynamic", flash_base: "0x80100000",
+              repository: env.GITHUB_REPOSITORY, commit: env.GITHUB_SHA, ref: env.GITHUB_REF,
+              run_id: env.GITHUB_RUN_ID, run_attempt: env.GITHUB_RUN_ATTEMPT,
+              zephyr_commit: $zephyr}' > build-info.json
+          sha256sum build-info.json zephyr/{zephyr.bin,zephyr.elf,.config,zephyr.map,zephyr.dts} > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload the DK-E8 Cortex-A32 application
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alif-e8-dk-apss-dynamic
+          path: ${{ runner.temp }}/e8-apss-artifact/
+          # The dedicated staging folder contains only the selected files.
+          # prepare_boot.py needs the hidden zephyr/.config.
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
       - name: Build Cortex-M55 RTSS HP
         run: |
