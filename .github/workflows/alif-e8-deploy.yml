@@ -1,0 +1,62 @@
+name: DK-E8 APSS package and program
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Successful Alif E8 Zephyr firmware run ID on main
+        required: true
+        type: string
+      mode:
+        description: Package only leaves the hardware untouched
+        type: choice
+        required: true
+        default: package
+        options:
+          - package
+          - program
+      confirmation:
+        description: For program only, type PROGRAM followed by a space and the build run ID
+        type: string
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: dk-e8-apss-rsp-p5-01
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'Evagan2018/cortex-a-ethos-u-zephyr' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, ARM64, rsp-p5-01, dk-e8-apss]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD_RUN: ${{ inputs.build_run_id }}
+      MODE: ${{ inputs.mode }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      PYTHON: /var/lib/alif-e8-ci/venv/bin/python
+      DEPLOY: .github/scripts/e8_deploy.py
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out deployment tools from the dispatched main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download and validate the Phase 3F build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PYTHON" "$DEPLOY" download'
+
+      - name: Prepare BL32 and generate the LS0 A0 package offline
+        run: '"$PYTHON" "$DEPLOY" package'
+
+      - name: Program only the designated DK-E8, verify all images and reset
+        if: inputs.mode == 'program'
+        run: '"$PYTHON" "$DEPLOY" program'
