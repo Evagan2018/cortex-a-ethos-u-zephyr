@@ -149,6 +149,8 @@ def prepare_toolkit(work):
     settings["DEVICE"]["Revision"] = "A0"
     db.write_text(json.dumps(settings, indent=4))
     (work / "build/config").mkdir(parents=True)
+    # The Python SETOOLS certificate generator opens build/logs/SBContent.log.
+    (work / "build/logs").mkdir()
     shutil.copyfile(INPUTS / "app-device-config.json", work / "build/config/app-device-config.json")
     (work / "build/images").mkdir()
     for name in ("m55_stub_hp.bin", "m55_stub_he.bin"):
