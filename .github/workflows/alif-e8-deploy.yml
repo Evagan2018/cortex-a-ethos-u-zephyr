@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       mode:
-        description: Package only leaves the hardware untouched
+        description: Package only leaves hardware untouched. Program also tests boot, U85 and USB camera.
         type: choice
         required: true
         default: package
@@ -49,6 +49,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the verifier with simulated UART and USB only
+        run: '"$PYTHON" .github/scripts/test_e8_verify.py -v'
+
       - name: Download and validate the Phase 3F build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,6 +60,6 @@ jobs:
       - name: Prepare BL32 and generate the LS0 A0 package offline
         run: '"$PYTHON" "$DEPLOY" package'
 
-      - name: Program only the designated DK-E8, verify all images and reset
+      - name: Program DK-E8, verify readback, boot, U85 and USB camera
         if: inputs.mode == 'program'
         run: '"$PYTHON" "$DEPLOY" program'

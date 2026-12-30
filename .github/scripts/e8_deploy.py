@@ -230,6 +230,8 @@ def programmer(serial, device, script, output):
 
 
 def program(build):
+    import e8_verify
+
     images = verify(build)
     serial = (INPUTS / "probe-serial").read_text().strip()
     require(re.fullmatch(r"[1-9][0-9]{8,11}", serial), "Invalid configured serial")
@@ -246,16 +248,22 @@ def program(build):
     for name, addr in images:
         commands += [f'loadbin "{name}", 0x{addr:08X}', f'verifybin "{name}", 0x{addr:08X}']
     (output / "program.jlink").write_text("\n".join(commands + ["g", "IsHalted", "q", ""]))
-    log = programmer(serial, "M55_HP", "program.jlink", output)
-    require(log.count("Verify successful.") == 3 and "Script processing completed." in log,
-            "Incomplete readback. Inspect the private J-Link log before any further action.")
     reset = (APP / "debug/reset-pin.jlink").read_text()
     require(reset.splitlines() == ["connect", "ClrRESET", "Sleep 100", "SetRESET", "q"],
             "Unexpected reset commands")
     (output / "reset.jlink").write_text(reset)
-    log = programmer(serial, "A32_0", "reset.jlink", output)
-    require("Script processing completed." in log and "SetRESET" in log, "Check reset log")
-    summary("Three image readbacks passed and pin reset completed. UART boot is a separate check.")
+
+    def reset_board():
+        log = programmer(serial, "A32_0", "reset.jlink", output)
+        if "Script processing completed." not in log or "SetRESET" not in log:
+            raise RuntimeError("Check reset log")
+
+    with e8_verify.open_uart(serial) as uart:
+        log = programmer(serial, "M55_HP", "program.jlink", output)
+        require(log.count("Verify successful.") == 3 and "Script processing completed." in log,
+                "Incomplete readback. Inspect the private J-Link log before any further action.")
+        summary("Three image readbacks passed. Starting reset and runtime checks.")
+        e8_verify.run(uart, reset_board, output, summary)
 
 
 def main():
