@@ -61,5 +61,53 @@ jobs:
         run: '"$PYTHON" "$DEPLOY" package'
 
       - name: Program DK-E8, verify readback, boot, U85 and USB camera
+        id: hardware
         if: inputs.mode == 'program'
         run: '"$PYTHON" "$DEPLOY" program'
+
+      # The verifier writes both files even on a failed runtime check.
+      # A probe or programming error can stop the job before capture begins.
+      - name: Locate the UART2 capture and verification report
+        id: reports
+        if: >-
+          !cancelled() && inputs.mode == 'program' &&
+          (steps.hardware.outcome == 'success' || steps.hardware.outcome == 'failure')
+        env:
+          HARDWARE_RESULT: ${{ steps.hardware.outcome }}
+        run: |
+          dir="$HOME/packages/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/build/jlink-package"
+          if [[ ! -e "$dir/uart2.log" && ! -e "$dir/verification.json" && "$HARDWARE_RESULT" == failure ]]; then
+            echo "No UART2 or verification files were produced." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for file in uart2.log verification.json; do
+            if [[ -L "$dir/$file" || ( -e "$dir/$file" && ! -f "$dir/$file" ) ]]; then
+              echo "::error::Unexpected file type for $file"
+              exit 1
+            fi
+            if [[ "$HARDWARE_RESULT" == success && ! -s "$dir/$file" ]]; then
+              echo "::error::Missing or empty $file after successful verification"
+              exit 1
+            fi
+          done
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Upload UART2 and Phase 3H results
+        id: evidence
+        if: ${{ !cancelled() && steps.reports.outputs.dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dk-e8-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          # This repository is public. Never upload the whole package folder.
+          path: |
+            ${{ steps.reports.outputs.dir }}/uart2.log
+            ${{ steps.reports.outputs.dir }}/verification.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link the verification ZIP in the job summary
+        if: ${{ !cancelled() && steps.evidence.outputs.artifact-url != '' }}
+        env:
+          REPORT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          echo "[Download the DK-E8 verification files (ZIP)]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
