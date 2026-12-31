@@ -25,13 +25,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: dk-e8-apss-rsp-p5-01
+  group: dk-e8-apss
   cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.repository == 'Evagan2018/cortex-a-ethos-u-zephyr' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, ARM64, rsp-p5-01, dk-e8-apss]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Assign this capability label only to a runner authorized for this repository.
+    runs-on: [self-hosted, Linux, ARM64, dk-e8-apss]
     timeout-minutes: 15
     defaults:
       run:
@@ -51,6 +52,9 @@ jobs:
 
       - name: Test the verifier with simulated UART and USB only
         run: '"$PYTHON" .github/scripts/test_e8_verify.py -v'
+
+      - name: Test repository isolation with simulated builds
+        run: '"$PYTHON" .github/scripts/test_e8_deploy.py -v'
 
       - name: Download and validate the Phase 3F build
         env:
@@ -98,7 +102,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dk-e8-verification-${{ github.run_id }}-${{ github.run_attempt }}
-          # This repository is public. Never upload the whole package folder.
+          # Forks may be public. Never upload the whole package folder.
           path: |
             ${{ steps.reports.outputs.dir }}/uart2.log
             ${{ steps.reports.outputs.dir }}/verification.json

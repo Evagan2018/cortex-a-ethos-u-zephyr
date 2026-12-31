@@ -13,7 +13,6 @@ import tempfile
 import zipfile
 import zlib
 
-REPO = "Evagan2018/cortex-a-ethos-u-zephyr"
 BOARD = "ensemble_e8_dk/ae822fa0e5597ls0/apss"
 SKU = "AE822FA0E5597LS0"
 ARTIFACT = "alif-e8-dk-apss-dynamic"
@@ -31,6 +30,14 @@ STUB = "ca501ba266c65bd233f0103bc10adc1547d1b54d2e838fbffc87934a0349a0a3"
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
+
+
+def repository():
+    """Use the dispatching repository, never an owner supplied by the build."""
+    name = os.environ.get("GITHUB_REPOSITORY", "")
+    require(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", name)
+            and name.split("/")[1] not in (".", ".."), "Invalid GITHUB_REPOSITORY")
+    return name
 
 
 def sha(data):
@@ -51,15 +58,16 @@ def api(route, limit=1024 * 1024):
     # curl does not forward Authorization to the cross-host storage redirect.
     command = ["curl", "-q", "-fsSL", "--proto", "=https", "--max-time", "120",
                "--max-filesize", str(limit), "--retry", "2", "-H", "@-",
-               f"https://api.github.com/repos/{REPO}/actions/{route}"]
+               f"https://api.github.com/repos/{repository()}/actions/{route}"]
     auth = f"Authorization: Bearer {os.environ['GH_TOKEN']}\n"
     return subprocess.run(command, input=auth.encode(), stdout=subprocess.PIPE,
                           check=True).stdout
 
 
 def check_run(run, build):
-    require(str(run["id"]) == build and run["repository"]["full_name"] == REPO
-            and run["head_repository"]["full_name"] == REPO
+    repo = repository()
+    require(str(run["id"]) == build and run["repository"]["full_name"] == repo
+            and (run.get("head_repository") or {}).get("full_name") == repo
             and run["path"] == ".github/workflows/alif-e8-zephyr.yml"
             and run["head_branch"] == "main" and run["event"] in ("push", "workflow_dispatch")
             and run["status"] == "completed" and run["conclusion"] == "success",
@@ -83,7 +91,7 @@ def validate(dest, run):
     expected = {sha((dest / f).read_bytes()) + "  " + f for f in FILES}
     require(len(sums) == len(expected) and set(sums) == expected, "File checksum mismatch")
     info = read(dest / "build-info.json")
-    required = dict(repository=REPO, commit=run["head_sha"], run_id=str(run["id"]),
+    required = dict(repository=repository(), commit=run["head_sha"], run_id=str(run["id"]),
                     run_attempt=str(run["run_attempt"]), ref="refs/heads/main", board=BOARD,
                     cpu="Cortex-A32", variant="dynamic", flash_base="0x80100000")
     require(required.items() <= info.items(), "Artifact provenance or target mismatch")
@@ -114,7 +122,7 @@ def download(root, build):
     source = {k: run[k] for k in ("id", "head_sha", "run_attempt")}
     source.update(artifact_id=item["id"], digest=item["digest"])
     (root / "source.json").write_text(json.dumps(source, indent=2))
-    summary(f"Build [{build}](https://github.com/{REPO}/actions/runs/{build}) "
+    summary(f"Build [{build}](https://github.com/{repository()}/actions/runs/{build}) "
             f"at `{run['head_sha']}`, artifact {item['id']}. ZIP and six file hashes verified.")
 
 
@@ -275,8 +283,9 @@ def main():
     job = os.environ["GITHUB_RUN_ID"]
     require(all(re.fullmatch(r"[1-9][0-9]{0,18}", n) for n in (build, job, attempt)),
             "Expected decimal GitHub run identifiers")
+    expected_workflow = f"{repository()}/.github/workflows/alif-e8-deploy.yml@refs/heads/main"
     require(os.environ["GITHUB_REF"] == "refs/heads/main"
-            and os.environ["GITHUB_REPOSITORY"] == REPO
+            and os.environ.get("GITHUB_WORKFLOW_REF") == expected_workflow
             and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Manual main runs only")
     require(mode in ("package", "program"), "Unknown mode")
     if mode == "program":
