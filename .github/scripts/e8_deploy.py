@@ -116,7 +116,8 @@ def download(root, build):
     require(item["name"] == ARTIFACT and not item["expired"], "Missing or expired artifact")
     data = api(f"artifacts/{item['id']}/zip", 64 * 1024 * 1024)
     require("sha256:" + sha(data) == item["digest"], "GitHub ZIP digest mismatch")
-    root.mkdir(mode=0o700)
+    # A newly provisioned runner may have no packages directory yet.
+    root.mkdir(mode=0o700, parents=True)
     unpack(data, root / "build")
     validate(root / "build", run)
     source = {k: run[k] for k in ("id", "head_sha", "run_attempt")}

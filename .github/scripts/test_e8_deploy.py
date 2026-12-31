@@ -28,6 +28,23 @@ class RepositoryTests(unittest.TestCase):
                          f"https://api.github.com/repos/{self.repo}/actions/runs/123")
         deploy.check_run(self.run, "123")
 
+    def test_first_download_in_a_fresh_runner_home(self):
+        data = b"mock archive"
+        artifact = dict(id=456, name=deploy.ARTIFACT, expired=False,
+                        digest="sha256:" + deploy.sha(data))
+        replies = [json.dumps(self.run), json.dumps(dict(total_count=1, artifacts=[artifact])), data]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "packages" / "789-1"
+            with (patch.object(deploy, "api", side_effect=replies * 2),
+                  patch.object(deploy, "unpack"), patch.object(deploy, "validate"),
+                  patch.object(deploy, "summary") as summary):
+                deploy.download(root, "123")
+                self.assertEqual(deploy.read(root / "source.json")["artifact_id"], 456)
+                self.assertIn(f"https://github.com/{self.repo}/actions/runs/123",
+                              summary.call_args.args[0])
+                with self.assertRaises(FileExistsError):
+                    deploy.download(root, "123")
+
     def test_invalid_context_stops_before_network(self):
         with patch.object(deploy.subprocess, "run") as curl:
             for value in ("", "owner", "owner/..", "owner/name/path", "owner/name?ref=x"):

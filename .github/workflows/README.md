@@ -27,7 +27,8 @@ See the [hardware guide](../../alif-e8-apss-mpipe/docs/hardware.md) and
 [deployment checks](../scripts/e8_deploy.py). On the runner:
 
 - Provide `/var/lib/alif-e8-ci/venv/bin/python` with PyUSB, pyserial and
-  system libusb. The service account needs writable `$HOME/packages`.
+  system libusb. The helper creates `$HOME/packages` on first use. Allow the
+  service account to write there.
 - Provide the approved SETOOLS 1.112.00 tree at `/opt/alif-e8-ci/setools`,
   J-Link at `/opt/alif-e8-ci/JLink/JLinkExe` and the matching boot inputs
   in `/opt/alif-e8-ci/inputs`. Set `inputs/probe-serial` to your own DevKit's
